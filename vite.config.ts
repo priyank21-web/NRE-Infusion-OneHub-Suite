@@ -181,6 +181,33 @@ export default defineConfig({
     strictPort: false,
     headers: {
       'Content-Security-Policy': "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: ws: wss:; connect-src 'self' data: blob: ws: wss: http: https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; style-src 'self' 'unsafe-inline' data: blob:;"
+    },
+    proxy: {
+      '/api': {
+        target: 'http://localhost:5000',
+        changeOrigin: true,
+        secure: false,
+        ws: true,
+        configure: (proxy, options) => {
+          proxy.on('error', (err, req, res) => {
+            console.error('Proxy error:', err);
+          });
+          proxy.on('proxyReq', (proxyReq, req, res) => {
+            // Ensure cookies are passed through
+            proxyReq.setHeader('Cookie', req.headers.cookie || '');
+          });
+        },
+      },
+      '/ws': {
+        target: 'ws://localhost:5000',
+        ws: true,
+        secure: false,
+        configure: (proxy, options) => {
+          proxy.on('error', (err, req, res) => {
+            console.error('WebSocket proxy error:', err);
+          });
+        }
+      }
     }
   },
 });

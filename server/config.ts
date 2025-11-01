@@ -97,6 +97,7 @@ export const config = {
   
   // Redis Configuration
   redis: {
+    enabled: process.env.NODE_ENV === 'production', // Only use Redis in production
     host: process.env.REDIS_HOST || 'localhost',
     port: parseInt(process.env.REDIS_PORT || '6379'),
     password: process.env.REDIS_PASSWORD || undefined,
@@ -107,7 +108,7 @@ export const config = {
     maxReconnectionAttempts: parseInt(process.env.REDIS_MAX_RECONNECTIONS || '10'),
     connectTimeout: parseInt(process.env.REDIS_CONNECT_TIMEOUT || '10000'),
     commandTimeout: parseInt(process.env.REDIS_COMMAND_TIMEOUT || '5000'),
-    enableReadyCheck: process.env.REDIS_READY_CHECK !== 'false',
+    enableReadyCheck: false, // Disable ready check in development
     // Connection pool settings
     pool: {
       min: parseInt(process.env.REDIS_POOL_MIN || '2'),

@@ -31,6 +31,12 @@ export function useAuth() {
     queryKey: ["/api/auth/user"],
     queryFn: async () => {
       try {
+        // If we just logged in, add a small delay to allow session to establish
+        const rcp_loginAt = localStorage.getItem('rcp_loginAt');
+        if (rcp_loginAt && (Date.now() - parseInt(rcp_loginAt)) < 5000) {
+          await new Promise(resolve => setTimeout(resolve, 1000));
+        }
+
         // Record that we're making an auth request
         authGlobalState.recordAuthRequest();
 
@@ -86,10 +92,10 @@ export function useAuth() {
     retry: (failureCount, error) => {
       // Don't retry auth errors except immediately after login
       if (error.message === 'UNAUTHORIZED' || error.message === 'USER_NOT_FOUND') {
-        // Only retry once right after login to give session time to establish
+        // Extended retry window after login to give session time to establish
         const rcp_loginAt = localStorage.getItem('rcp_loginAt');
-        if (rcp_loginAt && (Date.now() - parseInt(rcp_loginAt)) < 2000) {
-          return failureCount < 2; // Retry up to 2 times within 2 seconds of login
+        if (rcp_loginAt && (Date.now() - parseInt(rcp_loginAt)) < 5000) {
+          return failureCount < 3; // Retry up to 3 times within 5 seconds of login
         }
         return false;
       }
@@ -99,8 +105,8 @@ export function useAuth() {
     retryDelay: (failureCount) => {
       // Longer delay after login to give session time to establish
       const rcp_loginAt = localStorage.getItem('rcp_loginAt');
-      if (rcp_loginAt && (Date.now() - parseInt(rcp_loginAt)) < 2000) {
-        return failureCount * 600; // 600ms, 1200ms delays
+      if (rcp_loginAt && (Date.now() - parseInt(rcp_loginAt)) < 5000) {
+        return failureCount * 1000; // 1000ms, 2000ms, 3000ms delays for better session establishment
       }
       return 500;
     },

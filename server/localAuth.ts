@@ -263,8 +263,8 @@ export async function setupAuth(app: Express) {
   let sessionStore;
   let storeType = 'memory'; // Default fallback
   
-  // Try Redis first if configured and available
-  if (process.env.REDIS_HOST && process.env.REDIS_PORT) {
+  // Only try Redis in production
+  if (process.env.NODE_ENV === 'production' && process.env.REDIS_HOST && process.env.REDIS_PORT) {
     try {
       await redisService.isHealthy();
       sessionStore = new RedisSessionStore({
@@ -274,7 +274,7 @@ export async function setupAuth(app: Express) {
       storeType = 'redis';
       logger.info('Using Redis session store');
     } catch (error) {
-      logger.warn({ error }, 'Redis not available, falling back to alternative session store');
+      logger.warn({ error }, 'Redis not available in production, falling back to alternative session store');
     }
   }
   
@@ -321,18 +321,19 @@ export async function setupAuth(app: Express) {
     session({
       store: sessionStore,
       secret: sessionSecret,
-      resave: false, // Changed back to false to prevent unnecessary saves
-      saveUninitialized: false,
+      resave: true, // Changed to true to ensure session is saved
+      saveUninitialized: true, // Changed to true to ensure session is created
       name: 'sid', // Custom session name
       rolling: true, // Refresh session with each request
       cookie: {
-        maxAge: 60 * 60 * 1000, // 1 hour - matches client timeout
-        secure: process.env.NODE_ENV === "production", // Only send secure cookies in production
+        maxAge: 24 * 60 * 60 * 1000, // Extended to 24 hours
+        secure: false, // Allow non-HTTPS in development
         httpOnly: true, // Prevent XSS attacks
-        sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax', // stricter in production
+        sameSite: 'lax', // Allow cross-site requests for development
         path: '/',
+        domain: undefined // Allow any domain in development
       },
-      proxy: process.env.NODE_ENV === "production", // Only trust proxy in production
+      proxy: false, // Don't trust proxy in development
     })
   );
   
@@ -355,10 +356,11 @@ export async function setupAuth(app: Express) {
       if (token) {
         res.cookie('csrf_token', token, {
           httpOnly: false,
-          sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
-          secure: process.env.NODE_ENV === 'production',
+          sameSite: 'lax',
+          secure: false,
           path: '/',
-          maxAge: 60 * 60 * 1000,
+          maxAge: 24 * 60 * 60 * 1000,
+          domain: undefined
         });
       }
     } catch {}

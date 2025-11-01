@@ -75,7 +75,7 @@ app.use(
       includeSubDomains: true,
       preload: true,
     } : false,
-    referrerPolicy: { policy: 'strict-no-referrer' },
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
     xXssProtection: true,
     noSniff: true,
     xPoweredBy: false,
@@ -166,6 +166,26 @@ app.use((req, res, next) => {
   // Create HTTP server instance first
   const server = createServer(app);
   
+  // Enable CORS for development
+  if (process.env.NODE_ENV === 'development') {
+    app.use((req, res, next) => {
+      const origin = req.headers.origin;
+      if (origin && (origin === 'http://localhost:5173' || origin === 'http://localhost:5000')) {
+        res.header('Access-Control-Allow-Origin', origin);
+      }
+      res.header('Access-Control-Allow-Credentials', 'true');
+      res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, X-CSRF-Token');
+      res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+      res.header('Access-Control-Expose-Headers', 'Content-Type, Authorization');
+      
+      // Handle preflight requests
+      if (req.method === 'OPTIONS') {
+        return res.status(200).end();
+      }
+      next();
+    });
+  }
+
   // Setup Vite middleware for proper React development
   try {
     if (app.get("env") === "development") {
@@ -194,24 +214,33 @@ app.use((req, res, next) => {
   // Handle WebSocket upgrade requests
   server.on('upgrade', (request, socket, head) => {
     const { pathname, search } = new URL(request.url || '', `http://${request.headers.host}`);
+    const origin = request.headers.origin;
     
-    // In development, allow Vite HMR WebSocket upgrades - they use token-based authentication
-    if (process.env.NODE_ENV === 'development' && search && search.includes('token=')) {
-      // This is a Vite HMR connection - let it pass through completely
-      // Do not interfere with these connections at all
-      return;
+    // Accept WebSocket connections from both dev server and main server origins
+    if (origin && (origin === 'http://localhost:5173' || origin === 'http://localhost:5000')) {
+      // In development, allow Vite HMR WebSocket upgrades
+      if (process.env.NODE_ENV === 'development' && pathname.includes('/@vite/client') || pathname.includes('vite-hmr')) {
+        return; // Let Vite handle its HMR
+      }
+      
+      // Handle our application WebSocket connections
+      if (pathname === '/ws') {
+        // Some implementations expose handleUpgrade, others expose upgrade; cast to any and call defensively.
+        const upgrader: any = websocketService as any;
+        if (typeof upgrader.handleUpgrade === 'function') {
+          upgrader.handleUpgrade(request, socket, head);
+        } else if (typeof upgrader.upgrade === 'function') {
+          upgrader.upgrade(request, socket, head);
+        } else {
+          // No upgrade handler present - close the socket to avoid hanging connections
+          socket.destroy();
+        }
+        return;
+      }
     }
     
-    // Only handle /ws path for our application's WebSocket service
-    if (pathname === '/ws') {
-      // Let the WebSocketServer handle /ws connections automatically
-      return;
-    }
-    
-    // For unknown WebSocket paths that aren't Vite HMR, close the connection
-    if (!search || !search.includes('token=')) {
-      socket.destroy();
-    }
+    // For unknown WebSocket paths or origins, close the connection
+    socket.destroy();
   });
 
   // Enhanced error handler with categorization

@@ -13,32 +13,34 @@ export const PrivateRoute: React.FC<PrivateRouteProps> = ({ path, component: Com
   const { isAuthenticated, isLoading, isAuthChecked, error } = useAuth();
   const [, setLocation] = useLocation();
   const [hasRedirected, setHasRedirected] = React.useState(false);
-  
+
   // Redirect logic that respects navigation and doesn't interfere with back button
   React.useEffect(() => {
     // Don't redirect if user just logged in (justLoggedOut would be removed, causing auth query to run)
-    const justLoggedIn = localStorage.getItem('rcp_loginAt') ? 
-      (Date.now() - parseInt(localStorage.getItem('rcp_loginAt')!)) < 5000 : false;
-    
+    const justLoggedIn = localStorage.getItem('rcp_loginAt')
+      ? Date.now() - parseInt(localStorage.getItem('rcp_loginAt')!) < 10000
+      : false; // Extended to 10 seconds
+
     // Check if we should redirect - either auth is checked and user not authenticated,
     // or circuit breaker is open (which means we can't verify auth)
-    const shouldRedirect = (isAuthChecked && !isAuthenticated && !justLoggedIn) || 
-                          (error?.message === 'CIRCUIT_BREAKER_OPEN');
-    
+    const shouldRedirect =
+      (!justLoggedIn && isAuthChecked && !isAuthenticated) ||
+      error?.message === 'CIRCUIT_BREAKER_OPEN';
+
     if (shouldRedirect && !hasRedirected) {
       // Don't redirect during navigation (back button, etc.)
       if (NavigationHelper.shouldPreventAuthRedirect()) {
         return;
       }
-      
+
       const currentPath = window.location.pathname;
-      
+
       // More conservative throttling - don't redirect if we just did
       const lastRedirect = localStorage.getItem('lastPrivateRedirect');
       const now = Date.now();
-      
+
       // Throttle redirects to prevent loops (2 second cooldown)
-      if (!lastRedirect || (now - parseInt(lastRedirect)) > 2000) {
+      if (!lastRedirect || now - parseInt(lastRedirect) > 2000) {
         localStorage.setItem('lastPrivateRedirect', now.toString());
         // Don't store redirect path for dashboard to prevent redirect loops
         if (currentPath !== '/dashboard') {
@@ -58,7 +60,7 @@ export const PrivateRoute: React.FC<PrivateRouteProps> = ({ path, component: Com
         if (isAuthenticated) {
           return <Component {...props} />;
         }
-        
+
         // If circuit breaker is open, show loader and redirect
         if (error?.message === 'CIRCUIT_BREAKER_OPEN') {
           return (
@@ -67,7 +69,7 @@ export const PrivateRoute: React.FC<PrivateRouteProps> = ({ path, component: Com
             </div>
           );
         }
-        
+
         // Show minimal loader while checking auth
         if (isLoading || !isAuthChecked) {
           return (

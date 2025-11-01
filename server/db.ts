@@ -20,9 +20,15 @@ logger.info('Connecting to Neon database via HTTP...');
 const sql = neon(process.env.DATABASE_URL, {
   fetchOptions: {
     cache: 'no-store', // Disable caching for consistent reads
+    keepalive: true, // Keep connection alive
+    timeout: 30000, // 30 second timeout
   },
   fullResults: false, // Reduce payload size
   arrayMode: false,
+  connectionString: process.env.DATABASE_URL,
+  max: 20, // Maximum number of connections
+  retryInterval: 100, // Retry interval in ms
+  maxRetries: 3, // Maximum number of retries
 });
 
 // Enable query logging in development

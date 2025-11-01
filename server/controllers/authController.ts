@@ -556,18 +556,27 @@ export class AuthController {
       sessionID: req.sessionID
     }, 'getCurrentUser called');
 
-    if (!req.user) {
-      logger.warn({}, 'No user in request object');
-      return res.status(401).json({ message: 'Not authenticated' });
-    }
-
     try {
-      const user = await db.query.users.findFirst({
-        where: eq(users.id, req.user.id),
-      });
+      if (!req.user) {
+        logger.warn({}, 'No user in request object');
+        return res.status(401).json({ message: 'Not authenticated' });
+      }
+
+      // Use the queryWithTimeout helper to prevent hanging queries
+      const user = await queryWithTimeout(async () => {
+        return await db.query.users.findFirst({
+          where: eq(users.id, req.user!.id),
+        });
+      }, 5000); // 5 second timeout
 
       if (!user) {
         logger.error({ userId: req.user.id }, 'User not found in database');
+        // Clear the invalid session
+        if (req.session) {
+          req.session.destroy((err) => {
+            if (err) logger.error({ error: err }, 'Error destroying invalid session');
+          });
+        }
         return res.status(404).json({ message: 'User not found' });
       }
 
@@ -576,9 +585,36 @@ export class AuthController {
       // Remove sensitive data
       const { password, ...userWithoutPassword } = user;
       res.json(userWithoutPassword);
-    } catch (error) {
-      logger.error({ error }, 'Get current user error');
-      res.status(500).json({ message: 'Failed to fetch user data' });
+    } catch (error: any) {
+      logger.error({ 
+        error: error instanceof Error ? error.stack : error,
+        userId: req.user?.id,
+        sessionId: req.sessionID
+      }, 'Get current user error');
+
+      // Check for specific error types
+      if (error.code === 'ECONNREFUSED' || error.code === 'ETIMEDOUT' || error.message?.includes('timeout')) {
+        return res.status(503).json({ 
+          message: 'Database connection error, please try again',
+          retryAfter: 5
+        });
+      }
+
+      if (error.code === '23505') { // Unique violation
+        return res.status(409).json({ message: 'Conflict with existing data' });
+      }
+
+      // Clear session if there's a critical error
+      if (req.session) {
+        req.session.destroy((err) => {
+          if (err) logger.error({ error: err }, 'Error destroying session after error');
+        });
+      }
+
+      res.status(500).json({ 
+        message: 'Failed to fetch user data',
+        error: process.env.NODE_ENV === 'development' ? error.message : undefined
+      });
     }
   }
 
